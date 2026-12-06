@@ -1,0 +1,2074 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AquaFlow" />
+  <meta name="theme-color" content="#090d16" />
+  <title>AquaFlow — Контроль воды и анти-отек</title>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            surface: '#090d16',
+            card: '#111827',
+            aqua: {
+              400: '#38bdf8',
+              500: '#0ea5e9',
+              600: '#0284c7',
+            },
+            tealaccent: '#2dd4bf',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #090d16;
+      color: #f8fafc;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow-x: hidden;
+      min-height: 100dvh;
+    }
+
+    body {
+      padding-top: calc(var(--sat) + 8px);
+      padding-bottom: calc(var(--sab) + 96px);
+    }
+
+    /* Стеклянные карточки */
+    .glass-card {
+      background: linear-gradient(180deg, rgba(23, 32, 51, 0.82) 0%, rgba(15, 23, 42, 0.92) 100%);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+
+    /* Сфера воды и декоративные слои с pointer-events: none */
+    .water-sphere {
+      position: relative;
+      overflow: hidden;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 30% 25%, rgba(56, 189, 248, 0.14), rgba(15, 23, 42, 0.96) 75%);
+      box-shadow:
+        inset 0 0 28px rgba(14, 165, 233, 0.22),
+        0 18px 45px -12px rgba(2, 132, 199, 0.35);
+      border: 2px solid rgba(56, 189, 248, 0.3);
+    }
+
+    .water-fill {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(45, 212, 191, 0.88) 0%, rgba(14, 165, 233, 0.94) 55%, rgba(2, 132, 199, 0.98) 100%);
+      transition: height 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .wave-layer {
+      position: absolute;
+      top: -14px;
+      left: -50%;
+      width: 200%;
+      height: 24px;
+      pointer-events: none;
+      background-repeat: repeat-x;
+      background-size: 50% 24px;
+      animation: waveMove 5s linear infinite;
+    }
+
+    .wave-back {
+      top: -17px;
+      opacity: 0.45;
+      animation: waveMoveReverse 7.5s linear infinite;
+    }
+
+    @keyframes waveMove {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(50%); }
+    }
+
+    @keyframes waveMoveReverse {
+      0% { transform: translateX(50%); }
+      100% { transform: translateX(0); }
+    }
+
+    /* Ползунки */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: rgba(148, 163, 184, 0.24);
+      border-radius: 999px;
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #2dd4bf, #0ea5e9);
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 10px rgba(14, 165, 233, 0.55);
+      cursor: pointer;
+    }
+
+    input[type="time"] {
+      color-scheme: dark;
+    }
+
+    /* Закрытая модалка гарантированно не перехватывает клики */
+    #custom-modal {
+      pointer-events: none;
+    }
+    #custom-modal.is-open {
+      pointer-events: auto;
+    }
+
+    ::-webkit-scrollbar {
+      display: none;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-sky-500/30">
+
+  <div class="max-w-md mx-auto px-4 w-full relative z-10">
+
+    <!-- Верхний заголовок -->
+    <header class="flex items-center justify-between py-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-gradient-to-br from-teal-400 to-sky-500 text-slate-950 font-extrabold text-sm shadow-lg shadow-sky-500/25 pointer-events-none">
+            💧
+          </span>
+          <h1 class="text-lg font-bold tracking-tight text-white">AquaFlow</h1>
+        </div>
+        <p id="header-date" class="text-xs text-slate-400 mt-0.5">Сегодня</p>
+      </div>
+
+      <button
+        type="button"
+        data-action="switch-tab"
+        data-tab="settings"
+        class="glass-card px-3 py-2 rounded-2xl flex items-center gap-1.5 text-xs font-semibold text-sky-300 active:scale-95 transition cursor-pointer"
+        title="Изменить дневную цель"
+      >
+        <span>Цель:</span>
+        <span id="header-goal-val" class="text-white font-bold">3000 мл</span>
+        <svg class="w-3.5 h-3.5 text-slate-400 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+        </svg>
+      </button>
+    </header>
+
+    <!-- ========================================== -->
+    <!-- ВКЛАДКА 1: ТРЕКЕР                          -->
+    <!-- ========================================== -->
+    <main id="tab-tracker" class="space-y-4">
+
+      <!-- Сфера прогресса -->
+      <section class="glass-card rounded-3xl p-5 flex flex-col items-center relative overflow-hidden">
+        <div class="w-full flex items-center justify-between text-xs text-slate-400 mb-3">
+          <span id="streak-badge" class="px-2.5 py-1 rounded-full bg-slate-800/90 border border-slate-700/70 text-teal-300 font-medium">
+            Режим: Анти-отек
+          </span>
+          <span id="remaining-badge" class="font-medium text-slate-300">
+            Осталось: 3000 мл
+          </span>
+        </div>
+
+        <!-- Визуальный шар с волной -->
+        <div class="water-sphere w-52 h-52 sm:w-56 sm:h-56 flex items-center justify-center my-1">
+          <div id="water-fill" class="water-fill" style="height: 0%;">
+            <div class="wave-layer wave-back" style="background-image: url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 24%22><path fill=%22%232dd4bf%22 d=%22M0 12 Q 30 0, 60 12 T 120 12 V 24 H 0 Z%22/></svg>');"></div>
+            <div class="wave-layer" style="background-image: url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 24%22><path fill=%22%2338bdf8%22 d=%22M0 12 Q 30 24, 60 12 T 120 12 V 24 H 0 Z%22/></svg>');"></div>
+          </div>
+
+          <div class="relative z-10 text-center px-3 pointer-events-none drop-shadow-[0_2px_10px_rgba(9,13,22,0.85)]">
+            <div id="percent-display" class="text-4xl font-extrabold tracking-tight text-white">0%</div>
+            <div class="mt-1 text-base font-bold text-sky-100">
+              <span id="current-ml">0</span> <span class="text-xs font-medium text-slate-200">/ <span id="goal-ml">3000</span> мл</span>
+            </div>
+            <div id="status-subtext" class="mt-1.5 text-[11px] font-medium text-teal-200 bg-slate-950/60 px-2.5 py-0.5 rounded-full inline-block">
+              Начни со стакана воды
+            </div>
+          </div>
+        </div>
+
+        <!-- Умный расчет темпа до сна -->
+        <div id="pace-card" class="w-full mt-4 rounded-2xl bg-slate-900/85 border border-sky-500/20 p-3.5">
+          <div class="flex items-start gap-3">
+            <div id="pace-icon" class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/25 flex items-center justify-center text-lg shrink-0 pointer-events-none">
+              ⏱️
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-2">
+                <h2 id="pace-title" class="text-xs font-bold uppercase tracking-wider text-sky-300">Темп до сна</h2>
+                <span id="sleep-window-label" class="text-[11px] text-slate-400">07:30 — 23:30</span>
+              </div>
+              <p id="pace-description" class="text-xs text-slate-200 leading-relaxed mt-1">
+                Расчет темпа...
+              </p>
+              <p id="anti-edema-note" class="text-[11px] text-teal-300/90 mt-1.5 font-medium">
+                Анти-отек: основной объем лучше закрыть за 1.5 часа до сна.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Карточка умных напоминаний со звуком капли -->
+      <section class="glass-card rounded-3xl p-4 border border-sky-400/20">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-500/25 to-teal-400/20 border border-sky-400/30 flex items-center justify-center text-lg shrink-0 pointer-events-none">
+              💧
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h3 class="text-sm font-bold text-white truncate">Умные напоминания</h3>
+                <span id="reminder-status-pill" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-400/30">
+                  ВКЛ
+                </span>
+              </div>
+              <p id="reminder-countdown-text" class="text-xs text-sky-300 font-semibold mt-0.5">
+                Следующий глоток через 45:00 (~250 мл)
+              </p>
+            </div>
+          </div>
+
+          <!-- Переключатель -->
+          <button
+            type="button"
+            id="reminder-toggle-btn"
+            data-action="toggle-reminders"
+            aria-label="Переключить напоминания"
+            class="w-12 h-7 rounded-full bg-sky-500 p-0.5 transition-colors duration-300 shrink-0 flex items-center cursor-pointer"
+          >
+            <span id="reminder-toggle-knob" class="w-6 h-6 rounded-full bg-white shadow-md transform translate-x-5 transition-transform duration-300 pointer-events-none"></span>
+          </button>
+        </div>
+
+        <!-- Быстрое управление напоминанием -->
+        <div class="mt-3 pt-3 border-t border-slate-800/90 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              data-action="test-sound"
+              class="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-sky-500/20 border border-slate-700/80 text-[11px] font-semibold text-sky-300 active:scale-95 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>🔊</span>
+              <span>Тест звука капли</span>
+            </button>
+            <button
+              type="button"
+              data-action="snooze-reminder"
+              data-mins="15"
+              class="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-[11px] font-semibold text-slate-300 active:scale-95 transition cursor-pointer"
+            >
+              +15 мин
+            </button>
+          </div>
+
+          <button
+            type="button"
+            data-action="switch-tab"
+            data-tab="settings"
+            class="text-[11px] font-semibold text-slate-400 hover:text-white transition py-1.5 px-1 cursor-pointer"
+          >
+            Интервал →
+          </button>
+        </div>
+      </section>
+
+      <!-- Быстрое добавление воды -->
+      <section class="glass-card rounded-3xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-white">Добавить воду</h3>
+          <button
+            type="button"
+            id="btn-undo"
+            data-action="undo-water"
+            class="text-xs font-semibold text-slate-400 hover:text-rose-400 active:scale-95 transition flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800/80 disabled:opacity-40 cursor-pointer"
+          >
+            <svg class="w-3.5 h-3.5 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+            </svg>
+            <span>Отменить</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-4 gap-2">
+          <button type="button" data-action="add-water" data-ml="150" class="py-3 px-1 rounded-2xl bg-slate-800/90 hover:bg-sky-500/20 border border-slate-700/80 hover:border-sky-400/50 active:scale-95 transition flex flex-col items-center justify-center cursor-pointer">
+            <span class="text-sm font-extrabold text-sky-300 pointer-events-none">+150</span>
+            <span class="text-[10px] text-slate-400 mt-0.5 pointer-events-none">мл</span>
+          </button>
+          <button type="button" data-action="add-water" data-ml="250" class="py-3 px-1 rounded-2xl bg-slate-800/90 hover:bg-sky-500/20 border border-slate-700/80 hover:border-sky-400/50 active:scale-95 transition flex flex-col items-center justify-center cursor-pointer">
+            <span class="text-sm font-extrabold text-sky-300 pointer-events-none">+250</span>
+            <span class="text-[10px] text-slate-400 mt-0.5 pointer-events-none">стакан</span>
+          </button>
+          <button type="button" data-action="add-water" data-ml="350" class="py-3 px-1 rounded-2xl bg-slate-800/90 hover:bg-sky-500/20 border border-slate-700/80 hover:border-sky-400/50 active:scale-95 transition flex flex-col items-center justify-center cursor-pointer">
+            <span class="text-sm font-extrabold text-sky-300 pointer-events-none">+350</span>
+            <span class="text-[10px] text-slate-400 mt-0.5 pointer-events-none">кружка</span>
+          </button>
+          <button type="button" data-action="add-water" data-ml="500" class="py-3 px-1 rounded-2xl bg-gradient-to-b from-sky-500/25 to-teal-500/20 hover:from-sky-500/35 hover:to-teal-500/30 border border-sky-400/40 active:scale-95 transition flex flex-col items-center justify-center cursor-pointer">
+            <span class="text-sm font-extrabold text-teal-300 pointer-events-none">+500</span>
+            <span class="text-[10px] text-sky-200 mt-0.5 pointer-events-none">бутылка</span>
+          </button>
+        </div>
+
+        <!-- Кастомный ввод -->
+        <button
+          type="button"
+          data-action="open-custom"
+          class="w-full mt-2.5 py-3 rounded-2xl bg-slate-900/90 border border-dashed border-slate-700 hover:border-sky-400/50 text-xs font-semibold text-slate-300 hover:text-white active:scale-[0.99] transition flex items-center justify-center gap-1.5 cursor-pointer"
+        >
+          <span>+ Свой объем (мл)</span>
+        </button>
+      </section>
+
+      <!-- Распределение по окнам дня (Анти-отек) -->
+      <section class="glass-card rounded-3xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">Ритм дня против отеков</h3>
+            <p class="text-[11px] text-slate-400">30% утром, 55% днем, 15% вечером — без заливов на ночь</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center" id="day-windows-grid"></div>
+      </section>
+
+      <!-- Мини-график за 7 дней -->
+      <section class="glass-card rounded-3xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-white">История за 7 дней</h3>
+          <span id="week-avg-label" class="text-[11px] text-teal-300 font-semibold">Среднее: 0 мл</span>
+        </div>
+        <div id="weekly-chart" class="grid grid-cols-7 gap-2 items-end h-28 pt-2"></div>
+      </section>
+
+      <!-- Лог выпитого за сегодня -->
+      <section class="glass-card rounded-3xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-white">Записи за сегодня</h3>
+          <span id="logs-count" class="text-xs text-slate-400">0 приемов</span>
+        </div>
+        <div id="today-logs-list" class="space-y-2 max-h-60 overflow-y-auto"></div>
+      </section>
+
+    </main>
+
+    <!-- ========================================== -->
+    <!-- ВКЛАДКА 2: ПАРАМЕТРЫ И КАЛЬКУЛЯТОР         -->
+    <!-- ========================================== -->
+    <section id="tab-settings" class="hidden space-y-4">
+
+      <!-- Режим дня -->
+      <div class="glass-card rounded-3xl p-4 space-y-4">
+        <div>
+          <h2 class="text-base font-bold text-white">Режим подъема и сна</h2>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Нужно для расчета темпа в час и защиты от ночной задержки воды
+          </p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3">
+            <label for="input-wake" class="block text-[11px] font-medium text-slate-400 mb-1">🌅 Подъем</label>
+            <input
+              id="input-wake"
+              type="time"
+              value="07:30"
+              class="w-full bg-transparent text-lg font-bold text-white focus:outline-none"
+            />
+          </div>
+          <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3">
+            <label for="input-sleep" class="block text-[11px] font-medium text-slate-400 mb-1">🌙 Отбой</label>
+            <input
+              id="input-sleep"
+              type="time"
+              value="23:30"
+              class="w-full bg-transparent text-lg font-bold text-white focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <!-- Прямая настройка цели -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-slate-300">Текущая дневная цель</span>
+            <span id="manual-goal-display" class="text-sm font-extrabold text-sky-400">3000 мл</span>
+          </div>
+          <input
+            id="slider-goal"
+            type="range"
+            min="1500"
+            max="5000"
+            step="50"
+            value="3000"
+          />
+          <div class="flex justify-between text-[10px] text-slate-500 mt-1">
+            <span>1500 мл</span>
+            <span>3000 мл (база)</span>
+            <span>5000 мл</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Настройки уведомлений и звука капли -->
+      <div class="glass-card rounded-3xl p-4 space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-bold text-white">Уведомления и звук капли</h2>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Напоминания синхронизированы с твоим подъемом и вечерним стопом
+            </p>
+          </div>
+          <button
+            type="button"
+            id="settings-reminder-toggle"
+            data-action="toggle-reminders"
+            class="px-3 py-1.5 rounded-xl text-xs font-bold border transition bg-teal-500/20 border-teal-400 text-teal-200 cursor-pointer"
+          >
+            Включено
+          </button>
+        </div>
+
+        <!-- Выбор интервала -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Частота напоминаний</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              data-action="set-interval"
+              data-interval="auto"
+              class="interval-btn py-2.5 px-2 rounded-2xl text-xs font-bold border transition bg-teal-500/20 border-teal-400 text-white cursor-pointer"
+            >
+              Авто по темпу
+            </button>
+            <button
+              type="button"
+              data-action="set-interval"
+              data-interval="45"
+              class="interval-btn py-2.5 px-2 rounded-2xl text-xs font-semibold border transition bg-slate-900/90 border-slate-800 text-slate-400 cursor-pointer"
+            >
+              45 мин
+            </button>
+            <button
+              type="button"
+              data-action="set-interval"
+              data-interval="60"
+              class="interval-btn py-2.5 px-2 rounded-2xl text-xs font-semibold border transition bg-slate-900/90 border-slate-800 text-slate-400 cursor-pointer"
+            >
+              1 ч
+            </button>
+            <button
+              type="button"
+              data-action="set-interval"
+              data-interval="90"
+              class="interval-btn py-2.5 px-2 rounded-2xl text-xs font-semibold border transition bg-slate-900/90 border-slate-800 text-slate-400 cursor-pointer"
+            >
+              1.5 ч
+            </button>
+            <button
+              type="button"
+              data-action="set-interval"
+              data-interval="120"
+              class="interval-btn py-2.5 px-2 rounded-2xl text-xs font-semibold border transition bg-slate-900/90 border-slate-800 text-slate-400 cursor-pointer"
+            >
+              2 ч
+            </button>
+            <button
+              type="button"
+              data-action="test-sound"
+              class="py-2.5 px-2 rounded-2xl text-xs font-bold border border-sky-400/40 bg-sky-500/15 text-sky-300 active:scale-95 transition cursor-pointer"
+            >
+              🔊 Тест капли
+            </button>
+          </div>
+        </div>
+
+        <!-- Звук при добавлении воды -->
+        <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-900/90 border border-slate-800">
+          <div>
+            <div class="text-xs font-bold text-white">Звук капли при записи воды</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Мягкий отклик при нажатии «+ мл»</div>
+          </div>
+          <button
+            type="button"
+            id="tap-sound-toggle"
+            data-action="toggle-tap-sound"
+            class="px-3.5 py-2 rounded-xl text-xs font-bold border transition bg-sky-500/20 border-sky-400 text-sky-200 cursor-pointer"
+          >
+            Да
+          </button>
+        </div>
+
+        <!-- Системные уведомления браузера + памятка по iOS -->
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-slate-200">Системные пуши (Web Notification)</span>
+            <button
+              type="button"
+              id="btn-request-notif"
+              data-action="request-notif"
+              class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-sky-500/20 border border-slate-700 text-[11px] font-semibold text-sky-300 transition cursor-pointer"
+            >
+              Разрешить
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            <span class="text-amber-300 font-semibold">Важно для iPhone:</span> Safari замораживает веб-таймеры, когда экран заблокирован или приложение свернуто. Звук капли и всплывающий баннер работают, пока AquaFlow открыто. Для фоновых напоминаний на заблокированном экране можно за 30 секунд сделать автоматизацию в стандартном приложении iOS <span class="text-slate-200 font-semibold">«Команды»</span>.
+          </p>
+          <button
+            type="button"
+            data-action="toggle-ios-guide"
+            class="text-[11px] font-bold text-teal-300 hover:text-teal-200 flex items-center gap-1 py-1 cursor-pointer"
+          >
+            <span>Как настроить фоновый пуш через «Команды» iOS</span>
+            <span>▾</span>
+          </button>
+          <div id="ios-shortcut-guide" class="hidden pt-2 border-t border-slate-800 text-[11px] text-slate-300 space-y-1.5 leading-relaxed">
+            <div>1. Открой стандартное приложение <span class="text-white font-semibold">Команды (Shortcuts)</span> на iPhone → вкладка <span class="text-white font-semibold">Автоматизация</span> → <span class="text-white font-semibold">+</span>.</div>
+            <div>2. Выбери <span class="text-white font-semibold">Время суток</span> (например, каждые 1.5–2 часа с утра до вечера) и отметь <span class="text-white font-semibold">Немедленный запуск</span>.</div>
+            <div>3. Добавь действие <span class="text-white font-semibold">Показать уведомление</span> («Пора выпить 250 мл воды 💧») или <span class="text-white font-semibold">Открыть URL</span> с адресом AquaFlow.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Умный калькулятор нормы против отеков -->
+      <div class="glass-card rounded-3xl p-4 space-y-4">
+        <div>
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-white">Калькулятор нормы и анти-отек</h2>
+            <span class="text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-300 border border-teal-500/30">
+              Персонально
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 mt-1">
+            Рассчитает объем воды под твои параметры, чтобы разогнать лимфу и убрать задержку жидкости
+          </p>
+        </div>
+
+        <!-- Пол -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Пол</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              id="gender-male"
+              data-action="select-gender"
+              data-gender="male"
+              class="py-2.5 rounded-2xl text-xs font-bold border transition bg-sky-500/20 border-sky-400 text-white cursor-pointer"
+            >
+              Мужской
+            </button>
+            <button
+              type="button"
+              id="gender-female"
+              data-action="select-gender"
+              data-gender="female"
+              class="py-2.5 rounded-2xl text-xs font-bold border transition bg-slate-900/90 border-slate-800 text-slate-400 cursor-pointer"
+            >
+              Женский
+            </button>
+          </div>
+        </div>
+
+        <!-- Вес и Рост -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3">
+            <div class="flex justify-between items-center mb-1">
+              <label for="input-weight" class="text-xs text-slate-400">Вес (кг)</label>
+              <span id="weight-val" class="text-sm font-extrabold text-white">80 кг</span>
+            </div>
+            <input
+              id="input-weight"
+              type="range"
+              min="40"
+              max="160"
+              value="80"
+            />
+          </div>
+
+          <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3">
+            <div class="flex justify-between items-center mb-1">
+              <label for="input-height" class="text-xs text-slate-400">Рост (см)</label>
+              <span id="height-val" class="text-sm font-extrabold text-white">178 см</span>
+            </div>
+            <input
+              id="input-height"
+              type="range"
+              min="140"
+              max="215"
+              value="178"
+            />
+          </div>
+        </div>
+
+        <!-- Активность -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Активность и тренировки</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              data-action="select-activity"
+              data-activity="low"
+              class="activity-btn py-2.5 px-2 rounded-2xl text-xs font-semibold border transition bg-slate-900/90 border-slate-800 text-slate-400 cursor-pointer"
+            >
+              Низкая
+            </button>
+            <button
+              type="button"
+              data-action="select-activity"
+              data-activity="medium"
+              class="activity-btn py-2.5 px-2 rounded-2xl text-xs font-semibold border transition bg-sky-500/20 border-sky-400 text-white cursor-pointer"
+            >
+              Средняя
+            </button>
+            <button
+              type="button"
+              data-action="select-activity"
+              data-activity="high"
+              class="activity-btn py-2.5 px-2 rounded-2xl text-xs font-semibold border transition bg-slate-900/90 border-slate-800 text-slate-400 cursor-pointer"
+            >
+              Высокая / Спорт
+            </button>
+          </div>
+        </div>
+
+        <!-- Цель -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Главная задача</label>
+          <div class="space-y-2">
+            <button
+              type="button"
+              data-action="select-goaltype"
+              data-goaltype="edema"
+              class="goaltype-btn w-full text-left p-3 rounded-2xl border transition bg-teal-500/15 border-teal-400 text-white flex items-center justify-between cursor-pointer"
+            >
+              <div class="pointer-events-none">
+                <div class="text-xs font-bold">Убрать отеки и застой жидкости</div>
+                <div class="text-[11px] text-slate-300 mt-0.5">Мягкий дренаж + ровный график без заливов на ночь</div>
+              </div>
+              <span class="text-base pointer-events-none">✨</span>
+            </button>
+
+            <button
+              type="button"
+              data-action="select-goaltype"
+              data-goaltype="balance"
+              class="goaltype-btn w-full text-left p-3 rounded-2xl border transition bg-slate-900/90 border-slate-800 text-slate-300 flex items-center justify-between cursor-pointer"
+            >
+              <div class="pointer-events-none">
+                <div class="text-xs font-bold">Поддержание баланса</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">Стабильная энергия, кожа и концентрация</div>
+              </div>
+              <span class="text-base pointer-events-none">💧</span>
+            </button>
+
+            <button
+              type="button"
+              data-action="select-goaltype"
+              data-goaltype="sport"
+              class="goaltype-btn w-full text-left p-3 rounded-2xl border transition bg-slate-900/90 border-slate-800 text-slate-300 flex items-center justify-between cursor-pointer"
+            >
+              <div class="pointer-events-none">
+                <div class="text-xs font-bold">Высокая нагрузка / спорт</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">Восполнение пота, метаболизм и восстановление</div>
+              </div>
+              <span class="text-base pointer-events-none">🔥</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Результат расчета -->
+        <div class="rounded-2xl bg-gradient-to-br from-sky-950/90 to-slate-900 border border-sky-400/35 p-4">
+          <div class="flex items-baseline justify-between">
+            <span class="text-xs font-medium text-sky-200">Рекомендуемая норма:</span>
+            <span id="calc-result-ml" class="text-2xl font-extrabold text-teal-300">2950 мл</span>
+          </div>
+          <p id="calc-explanation" class="text-[11px] text-slate-300 leading-relaxed mt-2">
+            Расчет на основе массы тела и задачи снижения отечности.
+          </p>
+          <button
+            type="button"
+            data-action="apply-recommended"
+            class="w-full mt-3 py-3 rounded-2xl bg-gradient-to-r from-teal-400 to-sky-500 text-slate-950 font-extrabold text-xs uppercase tracking-wide shadow-lg shadow-sky-500/25 active:scale-[0.98] transition cursor-pointer"
+          >
+            Применить норму
+          </button>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ========================================== -->
+    <!-- ВКЛАДКА 3: СОВЕТЫ (АНТИ-ОТЕК И ПРИВЫЧКА)   -->
+    <!-- ========================================== -->
+    <section id="tab-tips" class="hidden space-y-4">
+
+      <div class="glass-card rounded-3xl p-4">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-teal-300">Физиология без мифов</span>
+        <h2 class="text-lg font-extrabold text-white mt-0.5">Как пить воду, чтобы ушли отеки и легко добирались 3 литра</h2>
+        <p class="text-xs text-slate-400 mt-1 leading-relaxed">
+          Парадокс в том, что чаще всего утренние отеки возникают не от избытка воды, а от ее нехватки днем и хаотичного питья перед сном.
+        </p>
+      </div>
+
+      <!-- Блок 1: Как не отекать утром -->
+      <div class="glass-card rounded-3xl p-4 space-y-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-teal-500/15 border border-teal-400/30 flex items-center justify-center text-base">
+            🧊
+          </div>
+          <h3 class="text-sm font-bold text-white">1. Протокол против утренних отеков</h3>
+        </div>
+
+        <div class="space-y-2.5 text-xs text-slate-300 leading-relaxed">
+          <div class="p-3 rounded-2xl bg-slate-900/80 border border-slate-800/90">
+            <div class="font-bold text-teal-300 mb-0.5">Правило распределения 30 / 55 / 15 и вечерний стоп</div>
+            Закрывай 85% дневного объема утром и днем. За 1.5 часа до сна делай вечерний стоп: ограничивайся 2–3 глотками, если сухо во рту — ночью скорость фильтрации почек падает, и выпитый перед сном литр задержится в межклеточном пространстве лица.
+          </div>
+
+          <div class="p-3 rounded-2xl bg-slate-900/80 border border-slate-800/90">
+            <div class="font-bold text-sky-300 mb-0.5">Электролитный баланс калий / натрий</div>
+            Натрий (соль, соусы, фастфуд) притягивает воду в ткани, а калий выводит ее внутрь клеток. Если ужин был соленым, добавь продукты с калием (зелень, авокадо, банан, запеченный картофель) и не пытайся «залить» соль стаканами воды прямо перед сном.
+          </div>
+
+          <div class="p-3 rounded-2xl bg-slate-900/80 border border-slate-800/90">
+            <div class="font-bold text-indigo-300 mb-0.5">Почему дефицит воды вызывает отеки</div>
+            Когда ты весь день пьешь только кофе и 1–2 стакана воды, включается антидиуретический гормон вазопрессин. Организм воспринимает это как засуху и начинает запасать жидкость. Стабильные 2.5–3 литра выключают этот режим за 3–5 дней.
+          </div>
+        </div>
+      </div>
+
+      <!-- Блок 2: Как легко выпивать 3 литра -->
+      <div class="glass-card rounded-3xl p-4 space-y-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-base">
+            🎯
+          </div>
+          <h3 class="text-sm font-bold text-white">2. Лайфхаки: как легко выпивать 3 литра в день</h3>
+        </div>
+
+        <ul class="space-y-2.5 text-xs text-slate-300 leading-relaxed">
+          <li class="p-3 rounded-2xl bg-slate-900/80 border border-slate-800/90">
+            <span class="font-bold text-white block mb-0.5">Утренний стакан натощак (+350 мл)</span>
+            Сразу после пробуждения выпей 300–400 мл воды — это запускает лимфоток, компенсирует ночное обезвоживание и сразу закрывает 12% нормы.
+          </li>
+          <li class="p-3 rounded-2xl bg-slate-900/80 border border-slate-800/90">
+            <span class="font-bold text-white block mb-0.5">Привязка к триггерам дня</span>
+            Сделай воду автоматической связкой: проснулся (+350 мл), за 15 минут до завтрака, обеда и ужина (+250 мл × 3), после каждой чашки кофе (+250 мл). Уже получается 1.6 литра без единого усилия воли.
+          </li>
+          <li class="p-3 rounded-2xl bg-slate-900/80 border border-slate-800/90">
+            <span class="font-bold text-white block mb-0.5">Бутылка 0.75–1 л всегда под рукой</span>
+            Держи прозрачную бутылку на рабочем столе в зоне видимости. Мозг пьет на автопилоте, когда вода перед глазами, и забывает, если за каждым стаканом нужно идти на кухню.
+          </li>
+          <li class="p-3 rounded-2xl bg-slate-900/80 border border-slate-800/90">
+            <span class="font-bold text-white block mb-0.5">Комфортная температура воды</span>
+            Ледяная вода замедляет всасывание и вызывает спазм. Вода комнатной температуры (20–24 °C) или слегка теплая пьется в 2 раза легче и быстрее усваивается.
+          </li>
+        </ul>
+      </div>
+
+    </section>
+
+  </div>
+
+  <!-- ========================================== -->
+  <!-- МОДАЛЬНОЕ ОКНО КАСТОМНОГО ВВОДА (МЛ)       -->
+  <!-- ========================================== -->
+  <div id="custom-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="glass-card w-full max-w-sm rounded-3xl p-5 border border-slate-700/80 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-bold text-white">Свой объем воды</h3>
+        <button type="button" data-action="close-custom" class="w-8 h-8 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer">✕</button>
+      </div>
+      <p class="text-xs text-slate-400 mb-3">Укажи количество в миллилитрах (от 10 до 2500 мл)</p>
+      <div class="relative">
+        <input
+          id="custom-ml-input"
+          type="number"
+          inputmode="numeric"
+          placeholder="Например, 400"
+          min="10"
+          max="2500"
+          class="w-full rounded-2xl bg-slate-900 border border-slate-700 focus:border-sky-400 px-4 py-3.5 text-lg font-bold text-white focus:outline-none"
+        />
+        <span class="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-400 pointer-events-none">мл</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 mt-4">
+        <button type="button" data-action="close-custom" class="py-3 rounded-2xl bg-slate-800 text-xs font-bold text-slate-300 cursor-pointer">
+          Отмена
+        </button>
+        <button type="button" data-action="submit-custom" class="py-3 rounded-2xl bg-gradient-to-r from-teal-400 to-sky-500 text-xs font-extrabold text-slate-950 cursor-pointer">
+          Добавить
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Всплывающее уведомление (Toast) -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300">
+    <div id="toast-text" class="px-4 py-2.5 rounded-2xl bg-slate-900/95 border border-teal-400/40 text-xs font-semibold text-teal-200 shadow-xl backdrop-blur-md">
+      Сохранено
+    </div>
+  </div>
+
+  <!-- Интерактивный баннер напоминания попить воды -->
+  <div id="reminder-banner" class="fixed top-4 left-4 right-4 z-50 max-w-md mx-auto hidden">
+    <div class="glass-card rounded-3xl p-4 border border-teal-400/50 shadow-2xl shadow-sky-950/90 bg-slate-900/95">
+      <div class="flex items-start gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-teal-400 to-sky-500 text-slate-950 flex items-center justify-center text-xl shrink-0 shadow-lg shadow-sky-500/30 pointer-events-none">
+          💧
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-teal-300">Время попить воды</span>
+            <button type="button" data-action="dismiss-banner" class="text-slate-400 hover:text-white text-xs px-2 py-1 cursor-pointer">✕</button>
+          </div>
+          <p id="reminder-banner-text" class="text-xs text-slate-200 mt-1 leading-relaxed">
+            Пора выпить ~250 мл воды, чтобы держать ровный баланс без отеков.
+          </p>
+          <div class="grid grid-cols-2 gap-2 mt-3">
+            <button
+              type="button"
+              id="reminder-banner-drink-btn"
+              data-action="accept-reminder"
+              class="py-2.5 px-3 rounded-2xl bg-gradient-to-r from-teal-400 to-sky-500 text-slate-950 font-extrabold text-xs active:scale-95 transition cursor-pointer"
+            >
+              +250 мл выпито
+            </button>
+            <button
+              type="button"
+              data-action="snooze-reminder"
+              data-mins="15"
+              class="py-2.5 px-3 rounded-2xl bg-slate-800 border border-slate-700 text-slate-200 font-bold text-xs active:scale-95 transition cursor-pointer"
+            >
+              Через 15 мин
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- НИЖНЯЯ ПАНЕЛЬ НАВИГАЦИИ (iOS TAB BAR)      -->
+  <!-- ========================================== -->
+  <nav
+    class="fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 backdrop-blur-xl border-t border-slate-800/80"
+    style="padding-bottom: max(env(safe-area-inset-bottom, 0px), 10px);"
+  >
+    <div class="max-w-md mx-auto grid grid-cols-3 pt-2 px-4">
+      <button
+        type="button"
+        id="nav-tracker"
+        data-action="switch-tab"
+        data-tab="tracker"
+        class="flex flex-col items-center justify-center py-1.5 text-sky-400 transition cursor-pointer"
+      >
+        <svg class="w-6 h-6 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3.25C12 3.25 5.5 10.4 5.5 15a6.5 6.5 0 0013 0c0-4.6-6.5-11.75-6.5-11.75z" />
+        </svg>
+        <span class="text-[11px] font-bold mt-1 pointer-events-none">Трекер</span>
+      </button>
+
+      <button
+        type="button"
+        id="nav-settings"
+        data-action="switch-tab"
+        data-tab="settings"
+        class="flex flex-col items-center justify-center py-1.5 text-slate-500 transition cursor-pointer"
+      >
+        <svg class="w-6 h-6 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+        </svg>
+        <span class="text-[11px] font-semibold mt-1 pointer-events-none">Параметры</span>
+      </button>
+
+      <button
+        type="button"
+        id="nav-tips"
+        data-action="switch-tab"
+        data-tab="tips"
+        class="flex flex-col items-center justify-center py-1.5 text-slate-500 transition cursor-pointer"
+      >
+        <svg class="w-6 h-6 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+        </svg>
+        <span class="text-[11px] font-semibold mt-1 pointer-events-none">Советы</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ========================================== -->
+  <!-- ЖЕЛЕЗОБЕТОННАЯ ЛОГИКА ПРИЛОЖЕНИЯ           -->
+  <!-- ========================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'aquaflow_v3_state';
+
+      function getTodayKey(offsetDays) {
+        const offset = typeof offsetDays === 'number' ? offsetDays : 0;
+        const d = new Date();
+        d.setDate(d.getDate() + offset);
+        const year = d.getFullYear();
+        const month = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+      }
+
+      function createDefaultState() {
+        return {
+          goalMl: 3000,
+          wakeTime: '07:30',
+          sleepTime: '23:30',
+          profile: {
+            gender: 'male',
+            weight: 80,
+            height: 178,
+            activity: 'medium',
+            goalType: 'edema'
+          },
+          reminders: {
+            enabled: true,
+            intervalMode: 'auto',
+            tapSound: true,
+            nextTriggerTs: null
+          },
+          currentDate: getTodayKey(0),
+          todayLogs: [],
+          history: {}
+        };
+      }
+
+      function isValidTimeStr(val) {
+        return typeof val === 'string' && /^\d{2}:\d{2}$/.test(val);
+      }
+
+      // Безопасная загрузка и валидация состояния из localStorage
+      function loadState() {
+        const fallback = createDefaultState();
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (!raw) return fallback;
+
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object') return fallback;
+
+          const goalMl = Number(parsed.goalMl);
+          fallback.goalMl = Number.isFinite(goalMl) && goalMl >= 1000 && goalMl <= 8000 ? goalMl : 3000;
+          fallback.wakeTime = isValidTimeStr(parsed.wakeTime) ? parsed.wakeTime : '07:30';
+          fallback.sleepTime = isValidTimeStr(parsed.sleepTime) ? parsed.sleepTime : '23:30';
+
+          if (parsed.profile && typeof parsed.profile === 'object') {
+            fallback.profile.gender = parsed.profile.gender === 'female' ? 'female' : 'male';
+            const w = Number(parsed.profile.weight);
+            fallback.profile.weight = Number.isFinite(w) && w >= 35 && w <= 220 ? w : 80;
+            const h = Number(parsed.profile.height);
+            fallback.profile.height = Number.isFinite(h) && h >= 120 && h <= 230 ? h : 178;
+            fallback.profile.activity = ['low', 'medium', 'high'].includes(parsed.profile.activity)
+              ? parsed.profile.activity
+              : 'medium';
+            fallback.profile.goalType = ['edema', 'balance', 'sport'].includes(parsed.profile.goalType)
+              ? parsed.profile.goalType
+              : 'edema';
+          }
+
+          if (parsed.reminders && typeof parsed.reminders === 'object') {
+            fallback.reminders.enabled = Boolean(parsed.reminders.enabled);
+            fallback.reminders.tapSound = parsed.reminders.tapSound !== false;
+            const validModes = ['auto', '45', '60', '90', '120'];
+            const modeStr = String(parsed.reminders.intervalMode);
+            fallback.reminders.intervalMode = validModes.includes(modeStr) ? modeStr : 'auto';
+            const nextTs = Number(parsed.reminders.nextTriggerTs);
+            fallback.reminders.nextTriggerTs = Number.isFinite(nextTs) && nextTs > 0 ? nextTs : null;
+          }
+
+          fallback.currentDate = typeof parsed.currentDate === 'string' ? parsed.currentDate : getTodayKey(0);
+
+          if (Array.isArray(parsed.todayLogs)) {
+            fallback.todayLogs = parsed.todayLogs
+              .filter(item => item && Number.isFinite(Number(item.ml)) && Number(item.ml) > 0)
+              .map(item => ({
+                id: String(item.id || (Date.now() + Math.random())),
+                ml: Math.round(Number(item.ml)),
+                time: typeof item.time === 'string' ? item.time : '--:--'
+              }));
+          }
+
+          if (parsed.history && typeof parsed.history === 'object' && !Array.isArray(parsed.history)) {
+            Object.keys(parsed.history).forEach(k => {
+              const v = Number(parsed.history[k]);
+              if (Number.isFinite(v) && v >= 0) {
+                fallback.history[k] = Math.round(v);
+              }
+            });
+          }
+
+          checkDayRollover(fallback);
+          return fallback;
+        } catch (err) {
+          try {
+            window.localStorage.removeItem(STORAGE_KEY);
+          } catch (e) {}
+          return createDefaultState();
+        }
+      }
+
+      let state = loadState();
+      let lastRecommendedMl = 2950;
+      let currentSuggestedSipMl = 250;
+      let toastTimer = null;
+
+      // =========================================================
+      // БЕЗОПАСНЫЙ СИНТЕЗАТОР ЗВУКА КАПЛИ (WEB AUDIO API)
+      // =========================================================
+      let audioCtx = null;
+
+      function getAudioContext() {
+        try {
+          if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) return null;
+            audioCtx = new AudioContextClass();
+          }
+          if (audioCtx && audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(function () {});
+          }
+          return audioCtx;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function playSingleDrop(startTimeOffset, volume, baseFreq, peakFreq) {
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+
+          const now = ctx.currentTime + (startTimeOffset || 0);
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          const filter = ctx.createBiquadFilter();
+
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(950, now);
+          filter.Q.setValueAtTime(2.2, now);
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(baseFreq, now);
+          osc.frequency.exponentialRampToValueAtTime(peakFreq, now + 0.085);
+          osc.frequency.exponentialRampToValueAtTime(peakFreq * 1.12, now + 0.14);
+
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(volume, now + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+          const subOsc = ctx.createOscillator();
+          const subGain = ctx.createGain();
+          subOsc.type = 'triangle';
+          subOsc.frequency.setValueAtTime(baseFreq * 1.5, now + 0.01);
+          subOsc.frequency.exponentialRampToValueAtTime(peakFreq * 1.45, now + 0.095);
+
+          subGain.gain.setValueAtTime(0.0001, now + 0.01);
+          subGain.gain.linearRampToValueAtTime(volume * 0.22, now + 0.02);
+          subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+
+          osc.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+
+          subOsc.connect(subGain);
+          subGain.connect(ctx.destination);
+
+          osc.start(now);
+          osc.stop(now + 0.17);
+          subOsc.start(now + 0.01);
+          subOsc.stop(now + 0.14);
+        } catch (e) {
+          // Игнорируем ограничения автовоспроизведения без падения UI
+        }
+      }
+
+      function playWaterDropChime() {
+        playSingleDrop(0, 0.48, 430, 1180);
+        playSingleDrop(0.19, 0.34, 540, 1460);
+      }
+
+      function playTapDropSound() {
+        if (!state.reminders.tapSound) return;
+        playSingleDrop(0, 0.26, 480, 1260);
+      }
+
+      function testWaterDropSound() {
+        playWaterDropChime();
+        showToast('💧 Звук капли воспроизведен');
+      }
+
+      // =========================================================
+      // СОХРАНЕНИЕ И ИСТОРИЯ ДНЕЙ
+      // =========================================================
+      function checkDayRollover(targetState) {
+        const today = getTodayKey(0);
+        if (targetState.currentDate !== today) {
+          const prevSum = (targetState.todayLogs || []).reduce((acc, item) => acc + item.ml, 0);
+          if (targetState.currentDate) {
+            targetState.history[targetState.currentDate] = prevSum;
+          }
+          targetState.currentDate = today;
+          targetState.todayLogs = [];
+        }
+      }
+
+      function pruneOldHistory() {
+        const keys = Object.keys(state.history).sort();
+        while (keys.length > 14) {
+          const oldest = keys.shift();
+          delete state.history[oldest];
+        }
+      }
+
+      function getTodayTotal() {
+        return state.todayLogs.reduce((sum, item) => sum + item.ml, 0);
+      }
+
+      function saveState() {
+        try {
+          checkDayRollover(state);
+          state.history[state.currentDate] = getTodayTotal();
+          pruneOldHistory();
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          // Работаем в памяти даже если localStorage заблокирован
+        }
+      }
+
+      // =========================================================
+      // УВЕДОМЛЕНИЯ ВНУТРИ ИНТЕРФЕЙСА (TOAST)
+      // =========================================================
+      function showToast(msg) {
+        const toast = document.getElementById('toast');
+        const text = document.getElementById('toast-text');
+        if (!toast || !text) return;
+        text.textContent = msg;
+        toast.classList.remove('opacity-0', '-translate-y-2');
+        toast.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.add('opacity-0', '-translate-y-2');
+          toast.classList.remove('opacity-100', 'translate-y-0');
+        }, 2200);
+      }
+
+      // =========================================================
+      // НАВИГАЦИЯ И ДЕЙСТВИЯ ТРЕКЕРА
+      // =========================================================
+      function switchTab(tabName) {
+        const tabs = ['tracker', 'settings', 'tips'];
+        tabs.forEach(t => {
+          const el = document.getElementById(`tab-${t}`);
+          const nav = document.getElementById(`nav-${t}`);
+          if (!el || !nav) return;
+          if (t === tabName) {
+            el.classList.remove('hidden');
+            nav.classList.remove('text-slate-500');
+            nav.classList.add('text-sky-400');
+          } else {
+            el.classList.add('hidden');
+            nav.classList.add('text-slate-500');
+            nav.classList.remove('text-sky-400');
+          }
+        });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      function addWater(ml) {
+        const amount = Math.round(Number(ml));
+        if (!Number.isFinite(amount) || amount <= 0) return;
+
+        checkDayRollover(state);
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+        state.todayLogs.unshift({
+          id: `${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+          ml: amount,
+          time: timeStr
+        });
+
+        scheduleNextReminder(true);
+        dismissReminderBanner();
+        playTapDropSound();
+
+        saveState();
+        renderAll();
+
+        const total = getTodayTotal();
+        if (total >= state.goalMl && total - amount < state.goalMl) {
+          showToast('🎉 Дневная норма выполнена!');
+        } else {
+          showToast(`+${amount} мл записано`);
+        }
+      }
+
+      function undoLastIntake() {
+        if (state.todayLogs.length === 0) return;
+        const removed = state.todayLogs.shift();
+        saveState();
+        renderAll();
+        showToast(`Отменено: ${removed.ml} мл`);
+      }
+
+      function deleteLogById(id) {
+        state.todayLogs = state.todayLogs.filter(item => String(item.id) !== String(id));
+        saveState();
+        renderAll();
+        showToast('Запись удалена');
+      }
+
+      function openCustomModal() {
+        const modal = document.getElementById('custom-modal');
+        const input = document.getElementById('custom-ml-input');
+        if (!modal || !input) return;
+        input.value = '';
+        modal.classList.remove('hidden');
+        modal.classList.add('flex', 'is-open');
+        setTimeout(() => input.focus(), 60);
+      }
+
+      function closeCustomModal() {
+        const modal = document.getElementById('custom-modal');
+        if (!modal) return;
+        modal.classList.add('hidden');
+        modal.classList.remove('flex', 'is-open');
+      }
+
+      function submitCustomWater() {
+        const input = document.getElementById('custom-ml-input');
+        if (!input) return;
+        const val = parseInt(input.value, 10);
+        if (!Number.isFinite(val) || val < 10 || val > 2500) {
+          showToast('Введи объем от 10 до 2500 мл');
+          return;
+        }
+        closeCustomModal();
+        addWater(val);
+      }
+
+      // =========================================================
+      // ВРЕМЯ, ТЕМП ДНЯ ПРОТИВ ОТЕКОВ И ОКНА
+      // =========================================================
+      function timeToMinutes(timeStr) {
+        const parts = String(timeStr || '07:30').split(':').map(Number);
+        const h = Number.isFinite(parts[0]) ? parts[0] : 7;
+        const m = Number.isFinite(parts[1]) ? parts[1] : 30;
+        return h * 60 + m;
+      }
+
+      function minutesToTime(totalMin) {
+        const normalized = ((totalMin % 1440) + 1440) % 1440;
+        const h = String(Math.floor(normalized / 60)).padStart(2, '0');
+        const m = String(normalized % 60).padStart(2, '0');
+        return `${h}:${m}`;
+      }
+
+      function computePaceGuidance() {
+        const total = getTodayTotal();
+        const remaining = Math.max(0, state.goalMl - total);
+        const now = new Date();
+        const nowMin = now.getHours() * 60 + now.getMinutes();
+
+        const wakeMin = timeToMinutes(state.wakeTime);
+        let sleepMin = timeToMinutes(state.sleepTime);
+        if (sleepMin <= wakeMin) {
+          sleepMin += 1440;
+        }
+        let currentMin = nowMin;
+        if (currentMin < wakeMin && sleepMin > 1440) {
+          currentMin += 1440;
+        }
+
+        const safeCutoffMin = sleepMin - 90; // стоп за 1.5 часа до сна
+        const minsToSleep = sleepMin - currentMin;
+        const minsToCutoff = safeCutoffMin - currentMin;
+
+        if (remaining === 0) {
+          return {
+            icon: '✅',
+            title: 'Норма на сегодня закрыта',
+            desc: 'Отличный баланс! Дальше пей только по легкой жажде мелкими глотками, чтобы утром не было отеков.',
+            note: 'Ткани насыщены водой — задержка жидкости отключена.'
+          };
+        }
+
+        if (minsToSleep <= 0) {
+          return {
+            icon: '🌙',
+            title: 'Время отбоя уже наступило',
+            desc: `Недобор ${remaining} мл не стоит заливать на ночь. Сделай 2–3 глотка, а завтра начни утро со стакана воды.`,
+            note: 'Анти-отек: вода перед самым сном задержится в лице.'
+          };
+        }
+
+        if (minsToCutoff <= 0) {
+          const minsLeft = Math.max(15, minsToSleep);
+          return {
+            icon: '🛡️',
+            title: `Вечернее окно (до сна ~${(minsLeft / 60).toFixed(1)} ч)`,
+            desc: `Осталось ${remaining} мл, но до сна меньше 1.5 часов. Ограничься 150–200 мл мелкими глотками — не заливай всю норму на ночь.`,
+            note: 'Вечерний стоп активен: защищаем лицо от утренних отеков.'
+          };
+        }
+
+        const hoursLeft = minsToCutoff / 60;
+        const perHour = Math.round(remaining / Math.max(0.5, hoursLeft));
+        const cutoffTimeStr = minutesToTime(safeCutoffMin);
+
+        if (perHour > 550) {
+          return {
+            icon: '⚡',
+            title: `До вечернего стопа (${cutoffTimeStr}) — ${hoursLeft.toFixed(1)} ч`,
+            desc: `Осталось ${remaining} мл. Пей плавно по 250–300 мл каждые 35–40 минут, не выпивая больше 500 мл залпом.`,
+            note: `После ${cutoffTimeStr} (за 1.5 ч до сна) переходим на редкие глотки.`
+          };
+        }
+
+        return {
+          icon: '⏱️',
+          title: `Комфортный темп до ${cutoffTimeStr}`,
+          desc: `До вечернего стопа осталось ${hoursLeft.toFixed(1)} ч — оптимально пить по ~${perHour} мл каждый час.`,
+          note: `За 1.5 часа до отбоя (${state.sleepTime}) снижаем темп против утренних отеков.`
+        };
+      }
+
+      function renderDayWindows() {
+        const grid = document.getElementById('day-windows-grid');
+        if (!grid) return;
+
+        const wakeMin = timeToMinutes(state.wakeTime);
+        let sleepMin = timeToMinutes(state.sleepTime);
+        if (sleepMin <= wakeMin) sleepMin += 1440;
+
+        const morningEnd = wakeMin + 180;
+        const eveningStart = sleepMin - 150;
+        const cutoffTime = sleepMin - 90;
+
+        const morningMl = Math.round(state.goalMl * 0.30);
+        const dayMl = Math.round(state.goalMl * 0.55);
+        const eveningMl = Math.max(150, state.goalMl - morningMl - dayMl);
+
+        grid.innerHTML = `
+          <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div class="text-[10px] text-teal-300 font-bold">УТРО (30%)</div>
+            <div class="text-sm font-extrabold text-white mt-0.5">${morningMl} мл</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">${state.wakeTime}–${minutesToTime(morningEnd)}</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div class="text-[10px] text-sky-300 font-bold">ДЕНЬ (55%)</div>
+            <div class="text-sm font-extrabold text-white mt-0.5">${dayMl} мл</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">${minutesToTime(morningEnd)}–${minutesToTime(eveningStart)}</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div class="text-[10px] text-indigo-300 font-bold">ВЕЧЕР (15%)</div>
+            <div class="text-sm font-extrabold text-white mt-0.5">${eveningMl} мл</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">стоп в ${minutesToTime(cutoffTime)}</div>
+          </div>
+        `;
+      }
+
+      // =========================================================
+      // ДВИЖОК УМНЫХ НАПОМИНАНИЙ
+      // =========================================================
+      function getDayWindowInfo() {
+        const now = new Date();
+        const nowMin = now.getHours() * 60 + now.getMinutes();
+        const wakeMin = timeToMinutes(state.wakeTime);
+        let sleepMin = timeToMinutes(state.sleepTime);
+        if (sleepMin <= wakeMin) sleepMin += 1440;
+
+        let currentMin = nowMin;
+        if (currentMin < wakeMin && sleepMin > 1440) {
+          currentMin += 1440;
+        }
+
+        const cutoffMin = sleepMin - 90;
+        const isBeforeWake = currentMin < wakeMin;
+        const isAfterCutoff = currentMin >= cutoffMin;
+        const minsLeftToCutoff = Math.max(0, cutoffMin - currentMin);
+
+        return {
+          isBeforeWake,
+          isAfterCutoff,
+          minsLeftToCutoff,
+          cutoffTimeStr: minutesToTime(cutoffMin)
+        };
+      }
+
+      function getEffectiveReminderPlan() {
+        const total = getTodayTotal();
+        const remaining = Math.max(0, state.goalMl - total);
+        const win = getDayWindowInfo();
+
+        if (remaining === 0) {
+          return { intervalMin: 60, sipMl: 0 };
+        }
+
+        if (state.reminders.intervalMode !== 'auto') {
+          const fixedMin = Number(state.reminders.intervalMode) || 60;
+          const slots = Math.max(1, Math.floor(win.minsLeftToCutoff / fixedMin));
+          const sip = Math.min(450, Math.max(150, Math.round(remaining / slots / 25) * 25));
+          return { intervalMin: fixedMin, sipMl: sip };
+        }
+
+        if (win.isAfterCutoff || win.minsLeftToCutoff < 30) {
+          return { intervalMin: 60, sipMl: 150 };
+        }
+
+        const targetSips = Math.max(1, Math.ceil(remaining / 275));
+        const rawInterval = Math.floor(win.minsLeftToCutoff / targetSips);
+        const clampedInterval = Math.min(90, Math.max(30, rawInterval));
+        const actualSlots = Math.max(1, Math.floor(win.minsLeftToCutoff / clampedInterval));
+        const sipMl = Math.min(450, Math.max(150, Math.round(remaining / actualSlots / 25) * 25));
+
+        return { intervalMin: clampedInterval, sipMl };
+      }
+
+      function scheduleNextReminder(forceReset) {
+        if (!state.reminders.enabled) {
+          state.reminders.nextTriggerTs = null;
+          return;
+        }
+        const plan = getEffectiveReminderPlan();
+        const now = Date.now();
+        if (forceReset || !state.reminders.nextTriggerTs || state.reminders.nextTriggerTs <= now) {
+          state.reminders.nextTriggerTs = now + plan.intervalMin * 60 * 1000;
+        }
+      }
+
+      function toggleReminders() {
+        getAudioContext();
+        state.reminders.enabled = !state.reminders.enabled;
+        if (state.reminders.enabled) {
+          scheduleNextReminder(true);
+          playSingleDrop(0, 0.3, 460, 1200);
+          showToast('Напоминания включены');
+        } else {
+          state.reminders.nextTriggerTs = null;
+          dismissReminderBanner();
+          showToast('Напоминания выключены');
+        }
+        saveState();
+        renderAll();
+      }
+
+      function setReminderInterval(mode) {
+        getAudioContext();
+        state.reminders.intervalMode = String(mode);
+        state.reminders.enabled = true;
+        scheduleNextReminder(true);
+        saveState();
+        renderAll();
+        showToast(mode === 'auto' ? 'Режим: Авто по темпу' : `Интервал: ${mode} мин`);
+      }
+
+      function toggleTapSound() {
+        state.reminders.tapSound = !state.reminders.tapSound;
+        if (state.reminders.tapSound) {
+          playSingleDrop(0, 0.28, 480, 1260);
+        }
+        saveState();
+        renderAll();
+      }
+
+      function snoozeReminder(mins) {
+        getAudioContext();
+        const addMins = Number(mins) || 15;
+        state.reminders.enabled = true;
+        state.reminders.nextTriggerTs = Date.now() + addMins * 60 * 1000;
+        dismissReminderBanner();
+        saveState();
+        updateReminderCountdownUI();
+        showToast(`Напомним через ${addMins} мин`);
+      }
+
+      function dismissReminderBanner() {
+        const banner = document.getElementById('reminder-banner');
+        if (banner) banner.classList.add('hidden');
+      }
+
+      function triggerWaterReminder() {
+        const total = getTodayTotal();
+        const remaining = Math.max(0, state.goalMl - total);
+        const win = getDayWindowInfo();
+        const plan = getEffectiveReminderPlan();
+
+        state.reminders.nextTriggerTs = Date.now() + plan.intervalMin * 60 * 1000;
+        saveState();
+
+        if (remaining <= 0 || win.isBeforeWake || win.isAfterCutoff) {
+          return;
+        }
+
+        currentSuggestedSipMl = plan.sipMl;
+        playWaterDropChime();
+
+        const banner = document.getElementById('reminder-banner');
+        const bannerText = document.getElementById('reminder-banner-text');
+        const drinkBtn = document.getElementById('reminder-banner-drink-btn');
+
+        if (banner && bannerText && drinkBtn) {
+          bannerText.textContent = `Пора выпить ~${plan.sipMl} мл воды. До дневной нормы осталось ${remaining} мл.`;
+          drinkBtn.textContent = `+${plan.sipMl} мл выпито`;
+          banner.classList.remove('hidden');
+        }
+
+        if ('Notification' in window && Notification.permission === 'granted') {
+          try {
+            new Notification('AquaFlow — Время попить воды 💧', {
+              body: `Выпей ~${plan.sipMl} мл. Осталось ${remaining} мл до цели.`
+            });
+          } catch (e) {}
+        }
+      }
+
+      function requestSystemNotificationPermission() {
+        if (!('Notification' in window)) {
+          showToast('Системные пуши недоступны в этом окне');
+          return;
+        }
+        Notification.requestPermission()
+          .then(perm => {
+            if (perm === 'granted') {
+              showToast('Системные уведомления разрешены');
+            } else {
+              showToast('Доступ к пушам отклонен');
+            }
+            renderReminderSettingsUI();
+          })
+          .catch(() => {
+            showToast('Добавь сайт на экран «Домой» в Safari для пушей');
+          });
+      }
+
+      function updateReminderCountdownUI() {
+        const textEl = document.getElementById('reminder-countdown-text');
+        const pillEl = document.getElementById('reminder-status-pill');
+        const toggleBtn = document.getElementById('reminder-toggle-btn');
+        const toggleKnob = document.getElementById('reminder-toggle-knob');
+        if (!textEl || !pillEl || !toggleBtn || !toggleKnob) return;
+
+        if (!state.reminders.enabled) {
+          textEl.textContent = 'Напоминания поставлены на паузу';
+          textEl.className = 'text-xs text-slate-400 font-medium mt-0.5';
+          pillEl.textContent = 'ВЫКЛ';
+          pillEl.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700';
+          toggleBtn.className = 'w-12 h-7 rounded-full bg-slate-700 p-0.5 transition-colors duration-300 shrink-0 flex items-center cursor-pointer';
+          toggleKnob.className = 'w-6 h-6 rounded-full bg-slate-300 shadow-md transform translate-x-0 transition-transform duration-300 pointer-events-none';
+          return;
+        }
+
+        pillEl.textContent = 'ВКЛ';
+        pillEl.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-400/30';
+        toggleBtn.className = 'w-12 h-7 rounded-full bg-sky-500 p-0.5 transition-colors duration-300 shrink-0 flex items-center cursor-pointer';
+        toggleKnob.className = 'w-6 h-6 rounded-full bg-white shadow-md transform translate-x-5 transition-transform duration-300 pointer-events-none';
+
+        const total = getTodayTotal();
+        const remaining = Math.max(0, state.goalMl - total);
+        const win = getDayWindowInfo();
+
+        if (remaining === 0) {
+          textEl.textContent = 'Норма закрыта — напоминания отдыхают до завтра';
+          textEl.className = 'text-xs text-teal-300 font-semibold mt-0.5';
+          return;
+        }
+
+        if (win.isBeforeWake) {
+          textEl.textContent = `Пауза до подъема в ${state.wakeTime}`;
+          textEl.className = 'text-xs text-slate-400 font-medium mt-0.5';
+          return;
+        }
+
+        if (win.isAfterCutoff) {
+          textEl.textContent = `Вечерний стоп с ${win.cutoffTimeStr} (защита от отеков)`;
+          textEl.className = 'text-xs text-indigo-300 font-semibold mt-0.5';
+          return;
+        }
+
+        scheduleNextReminder(false);
+        const diffMs = Math.max(0, state.reminders.nextTriggerTs - Date.now());
+        if (diffMs === 0) {
+          triggerWaterReminder();
+          return;
+        }
+
+        const totalSec = Math.ceil(diffMs / 1000);
+        const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+        const ss = String(totalSec % 60).padStart(2, '0');
+        const plan = getEffectiveReminderPlan();
+
+        textEl.textContent = `Следующий глоток через ${mm}:${ss} (~${plan.sipMl} мл)`;
+        textEl.className = 'text-xs text-sky-300 font-semibold mt-0.5';
+      }
+
+      // =========================================================
+      // ГРАФИК ЗА 7 ДНЕЙ И СПИСОК ЗАПИСЕЙ
+      // =========================================================
+      function renderWeeklyChart() {
+        const container = document.getElementById('weekly-chart');
+        const avgLabel = document.getElementById('week-avg-label');
+        if (!container || !avgLabel) return;
+
+        const dayNames = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+        let sum7 = 0;
+        let html = '';
+
+        for (let i = -6; i <= 0; i++) {
+          const key = getTodayKey(i);
+          const dateObj = new Date();
+          dateObj.setDate(dateObj.getDate() + i);
+          const dayLabel = i === 0 ? 'Сег' : dayNames[dateObj.getDay()];
+          const val = i === 0 ? getTodayTotal() : (state.history[key] || 0);
+          sum7 += val;
+
+          const pct = Math.min(100, Math.round((val / state.goalMl) * 100));
+          const barHeight = Math.max(8, pct);
+          const isDone = val >= state.goalMl;
+
+          html += `
+            <div class="flex flex-col items-center h-full justify-end">
+              <span class="text-[9px] text-slate-400 mb-1">${val > 0 ? (val / 1000).toFixed(1) + 'л' : '0'}</span>
+              <div class="w-full max-w-[26px] h-16 bg-slate-900 rounded-xl flex items-end overflow-hidden border border-slate-800/80 p-0.5">
+                <div
+                  class="w-full rounded-lg transition-all duration-500 ${isDone ? 'bg-gradient-to-t from-sky-500 to-teal-300' : 'bg-sky-500/55'}"
+                  style="height: ${barHeight}%"
+                ></div>
+              </div>
+              <span class="text-[10px] mt-1 font-semibold ${i === 0 ? 'text-sky-300' : 'text-slate-500'}">${dayLabel}</span>
+            </div>
+          `;
+        }
+
+        container.innerHTML = html;
+        avgLabel.textContent = `Среднее: ${Math.round(sum7 / 7)} мл`;
+      }
+
+      function renderTodayLogs() {
+        const list = document.getElementById('today-logs-list');
+        const countEl = document.getElementById('logs-count');
+        const undoBtn = document.getElementById('btn-undo');
+        if (!list || !countEl || !undoBtn) return;
+
+        countEl.textContent = `${state.todayLogs.length} приемов`;
+        undoBtn.disabled = state.todayLogs.length === 0;
+
+        if (state.todayLogs.length === 0) {
+          list.innerHTML = `
+            <div class="text-center py-6 text-xs text-slate-500">
+              Пока пусто. Нажми на кнопку выше, чтобы записать первый стакан 💧
+            </div>
+          `;
+          return;
+        }
+
+        list.innerHTML = state.todayLogs.map(item => `
+          <div class="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-slate-900/85 border border-slate-800/90">
+            <div class="flex items-center gap-2.5">
+              <span class="w-2 h-2 rounded-full bg-teal-400"></span>
+              <span class="text-sm font-bold text-white">+${item.ml} мл</span>
+              <span class="text-xs text-slate-400">в ${item.time}</span>
+            </div>
+            <button
+              type="button"
+              data-action="delete-log"
+              data-id="${item.id}"
+              class="text-slate-500 hover:text-rose-400 px-2 py-1 text-xs transition cursor-pointer"
+              title="Удалить"
+            >
+              ✕
+            </button>
+          </div>
+        `).join('');
+      }
+
+      // =========================================================
+      // КАЛЬКУЛЯТОР И НАСТРОЙКИ
+      // =========================================================
+      function recalculateRecommendation() {
+        const weightInput = document.getElementById('input-weight');
+        const heightInput = document.getElementById('input-height');
+        if (!weightInput || !heightInput) return;
+
+        state.profile.weight = Number(weightInput.value);
+        state.profile.height = Number(heightInput.value);
+
+        document.getElementById('weight-val').textContent = `${state.profile.weight} кг`;
+        document.getElementById('height-val').textContent = `${state.profile.height} см`;
+
+        const maleBtn = document.getElementById('gender-male');
+        const femaleBtn = document.getElementById('gender-female');
+        if (state.profile.gender === 'male') {
+          maleBtn.className = 'py-2.5 rounded-2xl text-xs font-bold border transition bg-sky-500/20 border-sky-400 text-white cursor-pointer';
+          femaleBtn.className = 'py-2.5 rounded-2xl text-xs font-bold border transition bg-slate-900/90 border-slate-800 text-slate-400 cursor-pointer';
+        } else {
+          femaleBtn.className = 'py-2.5 rounded-2xl text-xs font-bold border transition bg-sky-500/20 border-sky-400 text-white cursor-pointer';
+          maleBtn.className = 'py-2.5 rounded-2xl text-xs font-bold border transition bg-slate-900/90 border-slate-800 text-slate-400 cursor-pointer';
+        }
+
+        document.querySelectorAll('.activity-btn').forEach(btn => {
+          const active = btn.dataset.activity === state.profile.activity;
+          btn.className = active
+            ? 'activity-btn py-2.5 px-2 rounded-2xl text-xs font-semibold border transition bg-sky-500/20 border-sky-400 text-white cursor-pointer'
+            : 'activity-btn py-2.5 px-2 rounded-2xl text-xs font-semibold border transition bg-slate-900/90 border-slate-800 text-slate-400 cursor-pointer';
+        });
+
+        document.querySelectorAll('.goaltype-btn').forEach(btn => {
+          const active = btn.dataset.goaltype === state.profile.goalType;
+          btn.className = active
+            ? 'goaltype-btn w-full text-left p-3 rounded-2xl border transition bg-teal-500/15 border-teal-400 text-white flex items-center justify-between cursor-pointer'
+            : 'goaltype-btn w-full text-left p-3 rounded-2xl border transition bg-slate-900/90 border-slate-800 text-slate-300 flex items-center justify-between cursor-pointer';
+        });
+
+        const basePerKg = state.profile.gender === 'male' ? 33 : 30;
+        let rawMl = state.profile.weight * basePerKg;
+
+        if (state.profile.height > 175) {
+          rawMl += (state.profile.height - 175) * 6;
+        }
+
+        if (state.profile.activity === 'medium') rawMl += 250;
+        if (state.profile.activity === 'high') rawMl += 550;
+
+        let goalNote = '';
+        if (state.profile.goalType === 'edema') {
+          rawMl += 150;
+          goalNote = 'Режим «Анти-отек» добавляет мягкий дренажный запас для вывода лишнего натрия и запуска лимфы.';
+        } else if (state.profile.goalType === 'sport') {
+          rawMl += 350;
+          goalNote = 'Повышенная нагрузка ускоряет обмен и требует компенсации потери электролитов с потом.';
+        } else {
+          goalNote = 'Оптимальный объем для стабильного водно-солевого баланса без нагрузки на почки.';
+        }
+
+        const rounded = Math.min(4800, Math.max(1800, Math.round(rawMl / 50) * 50));
+        lastRecommendedMl = rounded;
+
+        document.getElementById('calc-result-ml').textContent = `${rounded} мл`;
+        document.getElementById('calc-explanation').textContent =
+          `Для веса ${state.profile.weight} кг и роста ${state.profile.height} см: ${goalNote}`;
+
+        saveState();
+      }
+
+      function renderReminderSettingsUI() {
+        const settingsToggle = document.getElementById('settings-reminder-toggle');
+        if (settingsToggle) {
+          if (state.reminders.enabled) {
+            settingsToggle.textContent = 'Включено';
+            settingsToggle.className = 'px-3 py-1.5 rounded-xl text-xs font-bold border transition bg-teal-500/20 border-teal-400 text-teal-200 cursor-pointer';
+          } else {
+            settingsToggle.textContent = 'Выключено';
+            settingsToggle.className = 'px-3 py-1.5 rounded-xl text-xs font-bold border transition bg-slate-900 border-slate-700 text-slate-400 cursor-pointer';
+          }
+        }
+
+        document.querySelectorAll('.interval-btn').forEach(btn => {
+          const isMatch = String(btn.dataset.interval) === String(state.reminders.intervalMode);
+          btn.className = isMatch
+            ? 'interval-btn py-2.5 px-2 rounded-2xl text-xs font-bold border transition bg-teal-500/20 border-teal-400 text-white cursor-pointer'
+            : 'interval-btn py-2.5 px-2 rounded-2xl text-xs font-semibold border transition bg-slate-900/90 border-slate-800 text-slate-400 cursor-pointer';
+        });
+
+        const tapBtn = document.getElementById('tap-sound-toggle');
+        if (tapBtn) {
+          if (state.reminders.tapSound) {
+            tapBtn.textContent = 'Да';
+            tapBtn.className = 'px-3.5 py-2 rounded-xl text-xs font-bold border transition bg-sky-500/20 border-sky-400 text-sky-200 cursor-pointer';
+          } else {
+            tapBtn.textContent = 'Нет';
+            tapBtn.className = 'px-3.5 py-2 rounded-xl text-xs font-bold border transition bg-slate-900 border-slate-700 text-slate-400 cursor-pointer';
+          }
+        }
+
+        const notifBtn = document.getElementById('btn-request-notif');
+        if (notifBtn && 'Notification' in window && Notification.permission === 'granted') {
+          notifBtn.textContent = 'Активно ✓';
+          notifBtn.className = 'px-3 py-1.5 rounded-xl bg-teal-500/15 border border-teal-400/30 text-[11px] font-semibold text-teal-300';
+        }
+      }
+
+      // =========================================================
+      // ПОЛНАЯ ПЕРЕРИСОВКА ИНТЕРФЕЙСА
+      // =========================================================
+      function renderAll() {
+        checkDayRollover(state);
+
+        const now = new Date();
+        const formattedDate = now.toLocaleDateString('ru-RU', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long'
+        });
+        document.getElementById('header-date').textContent =
+          formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1);
+
+        document.getElementById('header-goal-val').textContent = `${state.goalMl} мл`;
+        document.getElementById('goal-ml').textContent = state.goalMl;
+        document.getElementById('slider-goal').value = state.goalMl;
+        document.getElementById('manual-goal-display').textContent = `${state.goalMl} мл`;
+
+        const total = getTodayTotal();
+        const remaining = Math.max(0, state.goalMl - total);
+        const rawPct = Math.round((total / state.goalMl) * 100);
+        const visualPct = Math.min(100, rawPct);
+
+        document.getElementById('current-ml').textContent = total;
+        document.getElementById('percent-display').textContent = `${rawPct}%`;
+        document.getElementById('remaining-badge').textContent =
+          remaining > 0 ? `Осталось: ${remaining} мл` : 'Цель закрыта!';
+        document.getElementById('water-fill').style.height = `${visualPct}%`;
+
+        const statusEl = document.getElementById('status-subtext');
+        if (rawPct === 0) {
+          statusEl.textContent = 'Начни со стакана воды';
+        } else if (rawPct < 40) {
+          statusEl.textContent = 'Хороший старт, держим ритм';
+        } else if (rawPct < 80) {
+          statusEl.textContent = 'Отличный водный баланс';
+        } else if (rawPct < 100) {
+          statusEl.textContent = 'Почти у цели!';
+        } else {
+          statusEl.textContent = 'Норма выполнена на 100%';
+        }
+
+        const modeNames = {
+          edema: 'Режим: Анти-отек',
+          balance: 'Режим: Баланс',
+          sport: 'Режим: Спорт'
+        };
+        document.getElementById('streak-badge').textContent =
+          modeNames[state.profile.goalType] || 'Режим: Анти-отек';
+
+        const pace = computePaceGuidance();
+        document.getElementById('pace-icon').textContent = pace.icon;
+        document.getElementById('pace-title').textContent = pace.title;
+        document.getElementById('pace-description').textContent = pace.desc;
+        document.getElementById('anti-edema-note').textContent = pace.note;
+        document.getElementById('sleep-window-label').textContent = `${state.wakeTime} — ${state.sleepTime}`;
+
+        document.getElementById('input-wake').value = state.wakeTime;
+        document.getElementById('input-sleep').value = state.sleepTime;
+        document.getElementById('input-weight').value = state.profile.weight;
+        document.getElementById('input-height').value = state.profile.height;
+
+        renderDayWindows();
+        renderWeeklyChart();
+        renderTodayLogs();
+        renderReminderSettingsUI();
+        updateReminderCountdownUI();
+      }
+
+      // =========================================================
+      // ДЕЛЕГИРОВАНИЕ СОБЫТИЙ ПОСЛЕ ЗАГРУЗКИ DOM
+      // =========================================================
+      function bindEvents() {
+        document.addEventListener('click', function (e) {
+          const btn = e.target.closest('[data-action]');
+          if (!btn) return;
+
+          const action = btn.dataset.action;
+
+          switch (action) {
+            case 'switch-tab':
+              switchTab(btn.dataset.tab);
+              break;
+            case 'add-water':
+              addWater(btn.dataset.ml);
+              break;
+            case 'undo-water':
+              undoLastIntake();
+              break;
+            case 'delete-log':
+              deleteLogById(btn.dataset.id);
+              break;
+            case 'open-custom':
+              openCustomModal();
+              break;
+            case 'close-custom':
+              closeCustomModal();
+              break;
+            case 'submit-custom':
+              submitCustomWater();
+              break;
+            case 'toggle-reminders':
+              toggleReminders();
+              break;
+            case 'test-sound':
+              testWaterDropSound();
+              break;
+            case 'snooze-reminder':
+              snoozeReminder(btn.dataset.mins);
+              break;
+            case 'dismiss-banner':
+              dismissReminderBanner();
+              break;
+            case 'accept-reminder':
+              addWater(currentSuggestedSipMl);
+              break;
+            case 'set-interval':
+              setReminderInterval(btn.dataset.interval);
+              break;
+            case 'toggle-tap-sound':
+              toggleTapSound();
+              break;
+            case 'request-notif':
+              requestSystemNotificationPermission();
+              break;
+            case 'toggle-ios-guide': {
+              const guide = document.getElementById('ios-shortcut-guide');
+              if (guide) guide.classList.toggle('hidden');
+              break;
+            }
+            case 'select-gender':
+              state.profile.gender = btn.dataset.gender === 'female' ? 'female' : 'male';
+              recalculateRecommendation();
+              renderAll();
+              break;
+            case 'select-activity':
+              state.profile.activity = btn.dataset.activity;
+              recalculateRecommendation();
+              renderAll();
+              break;
+            case 'select-goaltype':
+              state.profile.goalType = btn.dataset.goaltype;
+              recalculateRecommendation();
+              renderAll();
+              break;
+            case 'apply-recommended':
+              state.goalMl = lastRecommendedMl;
+              scheduleNextReminder(true);
+              saveState();
+              renderAll();
+              showToast(`Новая цель: ${state.goalMl} мл`);
+              switchTab('tracker');
+              break;
+          }
+        });
+
+        // Поля времени подъема и сна
+        const wakeInput = document.getElementById('input-wake');
+        const sleepInput = document.getElementById('input-sleep');
+        if (wakeInput) {
+          wakeInput.addEventListener('change', function () {
+            state.wakeTime = this.value || '07:30';
+            scheduleNextReminder(true);
+            saveState();
+            renderAll();
+            showToast('Время подъема обновлено');
+          });
+        }
+        if (sleepInput) {
+          sleepInput.addEventListener('change', function () {
+            state.sleepTime = this.value || '23:30';
+            scheduleNextReminder(true);
+            saveState();
+            renderAll();
+            showToast('Время отбоя обновлено');
+          });
+        }
+
+        // Ползунок ручной цели
+        const goalSlider = document.getElementById('slider-goal');
+        if (goalSlider) {
+          goalSlider.addEventListener('input', function () {
+            state.goalMl = Number(this.value);
+            document.getElementById('manual-goal-display').textContent = `${state.goalMl} мл`;
+            scheduleNextReminder(true);
+            saveState();
+            renderAll();
+          });
+        }
+
+        // Ползунки веса и роста
+        const weightInput = document.getElementById('input-weight');
+        const heightInput = document.getElementById('input-height');
+        if (weightInput) {
+          weightInput.addEventListener('input', recalculateRecommendation);
+        }
+        if (heightInput) {
+          heightInput.addEventListener('input', recalculateRecommendation);
+        }
+
+        // Enter в кастомном вводе
+        const customInput = document.getElementById('custom-ml-input');
+        if (customInput) {
+          customInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              submitCustomWater();
+            }
+          });
+        }
+
+        // Клик по затемненному фону модалки закрывает ее
+        const modal = document.getElementById('custom-modal');
+        if (modal) {
+          modal.addEventListener('click', function (e) {
+            if (e.target === modal) {
+              closeCustomModal();
+            }
+          });
+        }
+      }
+
+      document.addEventListener('DOMContentLoaded', function () {
+        bindEvents();
+        scheduleNextReminder(false);
+        recalculateRecommendation();
+        renderAll();
+
+        setInterval(updateReminderCountdownUI, 1000);
+        setInterval(renderAll, 60000);
+      });
+    })();
+  </script>
+</body>
+</html>
